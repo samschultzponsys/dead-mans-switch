@@ -132,7 +132,17 @@
                   <RadioButton x:Name="HibernateOpt" Classes="segment" GroupName="EndAction" Content="Hibernate"/>
                 </UniformGrid>
 
-                <CheckBox x:Name="SoundBox" Content="Play a sound at the final warning" Margin="0,14,0,0"/>
+                <TextBlock Text="While it runs" Classes="label" Margin="0,16,0,2"/>
+                <CheckBox x:Name="KeepAwakeBox" Content="Keep the PC from going to sleep"/>
+                <TextBlock Text="The screen can still turn off. Your own sleep settings apply again when the timer is paused or closed."
+                           Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="28,0,0,4"/>
+                <CheckBox x:Name="ActivityBox" Content="Mouse or keyboard use resets the timer" Margin="0,2,0,0"/>
+                <TextBlock x:Name="ActivityNote" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="28,0,0,4"
+                           Text="Any click, key or mouse movement resets the timer. Watching a video or reading without touching anything doesn't, so it still counts down."/>
+                <CheckBox x:Name="HeadsUpBox" Content="Heads-up 30 seconds before the check" Margin="0,2,0,0"/>
+                <TextBlock Text="A soft chime, and the window comes back up without interrupting what you're doing."
+                           Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="28,0,0,4"/>
+                <CheckBox x:Name="SoundBox" Content="Play sounds (heads-up and final warning)" Margin="0,2,0,0"/>
                 <CheckBox x:Name="TrayBox" Content="Keep running in the tray when closed" Margin="0,2,0,0"/>
                 <TextBlock x:Name="TrayNote" Foreground="{StaticResource MutedBrush}" FontSize="11" TextWrapping="Wrap"
                            Margin="28,0,0,0" IsVisible="False"/>

@@ -20,6 +20,10 @@ finish-args:
   - --socket=pulseaudio
   # Shutting down, restarting or hibernating through systemd-logind.
   - --system-talk-name=org.freedesktop.login1
+  # Keyboard and mouse idle time, for "using the mouse or keyboard counts as I'm here"
+  # (GNOME's idle monitor; the screensaver service on KDE and others).
+  - --talk-name=org.gnome.Mutter.IdleMonitor
+  - --talk-name=org.freedesktop.ScreenSaver
   # The tray icon (StatusNotifierItem); the app registers its icon under an org.kde name.
   - --talk-name=org.kde.StatusNotifierWatcher
   - --own-name=org.kde.*

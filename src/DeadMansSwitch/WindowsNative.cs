@@ -13,6 +13,10 @@ namespace DeadMansSwitch
         const uint MOD_NOREPEAT = 0x4000;
         const uint VK_SPACE = 0x20;
         const uint MB_ICONEXCLAMATION = 0x30;
+        const uint MB_ICONASTERISK = 0x40;
+        const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x1;
+        const int SW_SHOWNOACTIVATE = 4;
+        const uint FLASHW_TRAY = 0x2, FLASHW_TIMERNOFG = 0xC;
 
         public const uint WM_SYSCOMMAND = 0x0112;
         public const int SC_KEYMENU = 0xF100;   // keyboard menu mode, entered on a lone Alt tap
@@ -53,6 +57,56 @@ namespace DeadMansSwitch
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool MessageBeep(uint uType);
+
+        [DllImport("kernel32.dll")]
+        static extern uint SetThreadExecutionState(uint esFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
+
+        /// <summary>
+        /// Keeps Windows from sleeping on its own while on (the screen can still
+        /// turn off). Applies to the calling thread, so always called from the UI thread.
+        /// </summary>
+        public static void KeepAwake(bool on) =>
+            SetThreadExecutionState(on ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);
+
+        /// <summary>Milliseconds since the last keyboard or mouse input anywhere in the session.</summary>
+        public static double? IdleMilliseconds()
+        {
+            var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref info)) return null;
+            return unchecked((uint)Environment.TickCount - info.dwTime);   // both wrap every 49.7 days
+        }
+
+        /// <summary>Restores a minimized window without taking the keyboard from the app in use.</summary>
+        public static void RestoreWithoutFocus(IntPtr hWnd) => ShowWindow(hWnd, SW_SHOWNOACTIVATE);
+
+        /// <summary>Flashes the taskbar button until the window is next used.</summary>
+        public static void Flash(IntPtr hWnd)
+        {
+            var info = new FLASHWINFO { hwnd = hWnd, dwFlags = FLASHW_TRAY | FLASHW_TIMERNOFG };
+            info.cbSize = (uint)Marshal.SizeOf<FLASHWINFO>();
+            FlashWindowEx(ref info);
+        }
+
+        /// <summary>The system's softer "information" sound, for the heads-up.</summary>
+        public static void SoftBeep() => MessageBeep(MB_ICONASTERISK);
 
         /// <summary>
         /// Claims the Space key system-wide: while registered, Space presses in

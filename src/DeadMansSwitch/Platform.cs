@@ -48,6 +48,49 @@ namespace DeadMansSwitch
             else LinuxDesktop.PlayWarningSound();
         }
 
+        public static void PlayHeadsUpSound()
+        {
+            if (OperatingSystem.IsWindows()) WindowsNative.SoftBeep();
+            else LinuxDesktop.PlayHeadsUpSound();
+        }
+
+        /// <summary>Keeps the PC from sleeping on its own (on), or lets the system's power settings apply again.</summary>
+        public static Task SetKeepAwake(bool on)
+        {
+            if (!OperatingSystem.IsWindows()) return LinuxDesktop.SetKeepAwakeAsync(on);
+            WindowsNative.KeepAwake(on);
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Whether keyboard and mouse activity can be read on this system.</summary>
+        public static Task<bool> ProbeIdleAsync() =>
+            OperatingSystem.IsWindows() ? Task.FromResult(true) : LinuxDesktop.ProbeIdleAsync();
+
+        /// <summary>Milliseconds since the last keyboard or mouse input, or null if unknown.</summary>
+        public static Task<double?> IdleMillisecondsAsync() =>
+            OperatingSystem.IsWindows() ? Task.FromResult(WindowsNative.IdleMilliseconds()) : LinuxDesktop.IdleMillisecondsAsync();
+
+        /// <summary>
+        /// Brings the window back up (from the tray or minimized) and on top,
+        /// without taking the keyboard from whatever the user is doing.
+        /// </summary>
+        public static void ShowWithoutFocus(Window window)
+        {
+            if (!window.IsVisible)
+            {
+                window.ShowActivated = false;
+                window.Show();
+                window.ShowActivated = true;
+            }
+            IntPtr? hWnd = window.TryGetPlatformHandle()?.Handle;
+            if (window.WindowState == WindowState.Minimized)
+            {
+                if (OperatingSystem.IsWindows() && hWnd is IntPtr h) WindowsNative.RestoreWithoutFocus(h);
+                else window.WindowState = WindowState.Normal;
+            }
+            if (OperatingSystem.IsWindows() && hWnd is IntPtr handle) WindowsNative.Flash(handle);
+        }
+
         /// <summary>
         /// Pulls the window in front of other apps. Windows needs help to get
         /// past its focus-stealing rules; on Linux the window manager decides,

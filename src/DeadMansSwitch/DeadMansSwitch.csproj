@@ -55,6 +55,7 @@
     <AvaloniaResource Include="../../assets/DeadMansSwitch.png" Link="Assets/icon.png" />
     <AvaloniaResource Include="../../assets/DeadMansSwitch.ico" Link="Assets/icon.ico" />
     <EmbeddedResource Include="../../assets/warning.wav" LogicalName="DeadMansSwitch.warning.wav" />
+    <EmbeddedResource Include="../../assets/heads-up.wav" LogicalName="DeadMansSwitch.heads-up.wav" />
     <EmbeddedResource Include="../../CHANGELOG.md" LogicalName="DeadMansSwitch.CHANGELOG.md" />
   </ItemGroup>
 

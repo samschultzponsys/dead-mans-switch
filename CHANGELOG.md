@@ -6,6 +6,27 @@ Versions are `MAJOR.MINOR` with a single-digit minor that rolls over after 9
 
 ## [Unreleased]
 
+## [1.8] - 2026-12-15
+
+### Added
+- **Keep the PC awake.** While the timer counts down, the PC no longer goes to
+  sleep on its own, so a download or server you left running carries on. The
+  screen can still turn off, and choosing Sleep yourself still works. Your own
+  sleep settings apply again while paused or once the app is closed. On by
+  default; turn it off in Settings.
+- **Mouse or keyboard use resets the timer.** Optional (off by default): any
+  click, key press or mouse movement counts as "I'm here", so the window only
+  interrupts you once you've stepped away. Watching a video or reading
+  without touching anything doesn't count, so the timer still runs. Any
+  input also ends the final warning. On Linux this needs GNOME, KDE or an
+  X11 session.
+- **Heads-up.** 30 seconds before a check runs out, a soft chime plays and the
+  window comes back up from the tray or taskbar without taking the keyboard
+  from what you're doing. On by default; turn it off in Settings.
+
+### Changed
+- "Play a sound" now covers the heads-up chime as well as the final warning.
+
 ## [1.7] - 2026-11-20
 
 ### Added

@@ -39,6 +39,15 @@ namespace DeadMansSwitch
         public bool? PlaySound { get; set; }
         public bool? CheckForUpdates { get; set; }
 
+        /// <summary>Keep the PC from going to sleep on its own while the timer counts down.</summary>
+        public bool? KeepAwake { get; set; }
+
+        /// <summary>Any keyboard or mouse input counts as "I'm here". Watching or reading without input doesn't.</summary>
+        public bool? ResetOnActivity { get; set; }
+
+        /// <summary>Chime and bring the window up shortly before a check runs out.</summary>
+        public bool? HeadsUp { get; set; }
+
         /// <summary>Hide to the tray instead of quitting when closed. Null until the user is first asked.</summary>
         public bool? CloseToTray { get; set; }
 
@@ -84,6 +93,9 @@ namespace DeadMansSwitch
             EndAction = EndAction;   // rewrites unknown names as Shutdown
             PlaySound ??= true;
             CheckForUpdates ??= true;
+            KeepAwake ??= true;
+            ResetOnActivity ??= false;
+            HeadsUp ??= true;
             AutoInstallUpdates ??= true;
         }
 

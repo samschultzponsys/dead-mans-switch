@@ -9,6 +9,7 @@ asleep or walk away.
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/check.png" width="260" alt="Countdown to the next check">
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/warning.png" width="260" alt="Final warning">
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/settings.png" width="260" alt="Settings">
+  <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/settings-while-running.png" width="260" alt="Settings: while it runs">
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/changelog.png" width="260" alt="What's new">
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/paused.png" width="260" alt="Paused">
   <img src="https://raw.githubusercontent.com/samschultzponsys/dead-mans-switch/screenshots/confirm-quit.png" width="260" alt="Stop confirmation">
@@ -23,6 +24,13 @@ asleep or walk away.
    ask you to confirm first.
    Drag the slider under the ring to change the time left on the fly; it snaps
    to half minutes, with a notch at every minute.
+   With **Mouse or keyboard use resets the timer** turned on (off by
+   default), any click, key press or mouse movement resets it too, so you're
+   only interrupted once you've actually stepped away. Watching a video or
+   reading without touching anything doesn't count, so the timer still runs.
+   30 seconds before a check runs out, a **heads-up** plays a soft chime and
+   brings the window back up without taking the keyboard from what you're
+   doing.
 3. If the ring runs out, the window turns red and the **final warning** starts
    (60 seconds unless you change it). It plays a sound and pulls itself to the
    front every 2 seconds, even if minimized or in the tray. Press **Space** or
@@ -30,6 +38,10 @@ asleep or walk away.
    from any app while the warning is up.
 4. If nobody responds before the warning ends, the PC shuts down, restarts or
    hibernates, depending on the setting.
+
+While the timer counts down, the app keeps the PC from **going to sleep** on
+its own, so whatever you left running carries on; the screen can still turn
+off. Your own sleep settings apply again while it's paused or once it's closed.
 
 **Stop & quit** closes the app without doing anything. Only one copy runs at a
 time; starting it again brings up the one already running.
@@ -102,7 +114,10 @@ Click the gear in the title bar:
 | Check every | 5 minutes | 1-1440 minutes |
 | Final warning | 60 seconds | 10-600 seconds |
 | When time runs out | Shut down | Shut down, Restart, Hibernate |
-| Play a sound at the final warning | On | |
+| Keep the PC from going to sleep | On | |
+| Mouse or keyboard use resets the timer | Off | |
+| Heads-up 30 seconds before the check | On | |
+| Play sounds (heads-up and final warning) | On | |
 | Keep running in the tray when closed | Asked the first time you close it | |
 | Check for updates when the app opens | On | |
 | Install them automatically | On | |
@@ -111,7 +126,24 @@ Click the gear in the title bar:
 **Reset to defaults** fills in the default values (it leaves a saved token
 alone); click **Save** to keep them. **Save** applies the settings right away:
 a running check restarts with the new length, and a final warning already in
-progress keeps its length. Delete the settings file to go back to the defaults:
+progress keeps its length.
+
+All three of the "While it runs" settings can be turned off. Some notes on
+each:
+
+- **Keep the PC from going to sleep** only holds off the automatic sleep from
+  your power settings. Choosing Sleep yourself still works, and so does the
+  app's own shutdown, restart or hibernate. On Linux it asks the desktop
+  through the XDG portal (GNOME, KDE and most others).
+- **Mouse or keyboard use resets the timer** reads how long the keyboard and
+  mouse have been idle, once a second. During the final warning, any input
+  ends it. Using the app's own window (such as dragging the slider) doesn't
+  count, so the slider still works. On Linux it needs GNOME, KDE or an X11
+  session; where the desktop doesn't report it, the setting is greyed out.
+- **Heads-up** brings the window back from the tray or the taskbar without
+  stealing the keyboard. On Windows the taskbar button also flashes.
+
+Delete the settings file to go back to the defaults:
 
 | | Settings file |
 |---|---|

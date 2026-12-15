@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Tmds.DBus.Protocol;
 
@@ -82,19 +84,177 @@ namespace DeadMansSwitch
             return writer.CreateMessage();
         }
 
-        static string soundFile;
+        // ----- keeping the PC awake -----
 
-        /// <summary>Plays the bundled chime with whichever player the system has.</summary>
-        public static void PlayWarningSound()
+        static readonly SemaphoreSlim awakeLock = new SemaphoreSlim(1, 1);
+        static Connection awakeConnection;   // the desktop drops the request if this closes
+        static string awakeRequest;
+
+        /// <summary>
+        /// Asks the desktop not to suspend on its own (the screen may still
+        /// blank and lock), through the XDG portal, so it works the same in a
+        /// Flatpak. Manual suspend and the app's own end action still work.
+        /// </summary>
+        public static async Task SetKeepAwakeAsync(bool on)
+        {
+            await awakeLock.WaitAsync();
+            try
+            {
+                if (on == (awakeRequest != null)) return;
+                if (on)
+                {
+                    awakeConnection = new Connection(Address.Session);
+                    await awakeConnection.ConnectAsync();
+                    awakeRequest = await awakeConnection.CallMethodAsync(InhibitCall(awakeConnection),
+                        (Message message, object state) => message.GetBodyReader().ReadObjectPathAsString());
+                }
+                else
+                {
+                    try { await awakeConnection.CallMethodAsync(CloseRequestCall(awakeConnection, awakeRequest)); }
+                    finally { DropAwakeConnection(); }
+                }
+            }
+            catch (Exception) { DropAwakeConnection(); }   // no portal: the system's own sleep settings apply
+            finally { awakeLock.Release(); }
+        }
+
+        static void DropAwakeConnection()
+        {
+            awakeConnection?.Dispose();   // closing the connection also ends the request
+            awakeConnection = null;
+            awakeRequest = null;
+        }
+
+        static MessageBuffer InhibitCall(Connection connection)
+        {
+            using var writer = connection.GetMessageWriter();
+            writer.WriteMethodCallHeader(destination: "org.freedesktop.portal.Desktop", path: "/org/freedesktop/portal/desktop",
+                @interface: "org.freedesktop.portal.Inhibit", member: "Inhibit", signature: "sua{sv}");
+            writer.WriteString("");   // no parent window
+            writer.WriteUInt32(4);    // suspend
+            var options = writer.WriteDictionaryStart();
+            writer.WriteDictionaryEntryStart();
+            writer.WriteString("reason");
+            writer.WriteVariantString("Dead Man's Switch is timing; it decides when the PC goes off.");
+            writer.WriteDictionaryEnd(options);
+            return writer.CreateMessage();
+        }
+
+        static MessageBuffer CloseRequestCall(Connection connection, string request)
+        {
+            using var writer = connection.GetMessageWriter();
+            writer.WriteMethodCallHeader(destination: "org.freedesktop.portal.Desktop", path: request,
+                @interface: "org.freedesktop.portal.Request", member: "Close");
+            return writer.CreateMessage();
+        }
+
+        // ----- keyboard and mouse activity -----
+
+        enum IdleSource { None, Mutter, ScreenSaver, X11 }
+
+        static IdleSource idleSource;
+        static Connection idleConnection;
+        static IntPtr xDisplay, xInfo;
+
+        /// <summary>
+        /// Finds a way to read how long the keyboard and mouse have been idle:
+        /// GNOME's idle monitor, the screensaver service (KDE and others), or on
+        /// an X11 session the X screensaver extension. False if none works here.
+        /// </summary>
+        public static async Task<bool> ProbeIdleAsync()
         {
             try
             {
-                if (soundFile == null)
+                idleConnection = new Connection(Address.Session);
+                await idleConnection.ConnectAsync();
+                foreach (var source in new[] { IdleSource.Mutter, IdleSource.ScreenSaver })
                 {
-                    soundFile = Path.Combine(Path.GetTempPath(), $"dead-mans-switch-warning-{Environment.UserName}.wav");
-                    using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream("DeadMansSwitch.warning.wav");
+                    idleSource = source;
+                    if (await IdleMillisecondsAsync() != null) return true;
+                }
+            }
+            catch (Exception) { }
+            idleSource = IdleSource.None;
+
+            // On Wayland the X extension only sees X apps, so it would miss most input.
+            if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") != "wayland" && OpenX11())
+            {
+                idleSource = IdleSource.X11;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Milliseconds since the last keyboard or mouse input, or null if it can't be read.</summary>
+        public static async Task<double?> IdleMillisecondsAsync()
+        {
+            try
+            {
+                switch (idleSource)
+                {
+                    case IdleSource.Mutter:
+                        return await idleConnection.CallMethodAsync(IdleCall(idleConnection, "org.gnome.Mutter.IdleMonitor",
+                                "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor", "GetIdletime"),
+                            (Message message, object state) => (double)message.GetBodyReader().ReadUInt64());
+                    case IdleSource.ScreenSaver:   // KDE answers in milliseconds
+                        return await idleConnection.CallMethodAsync(IdleCall(idleConnection, "org.freedesktop.ScreenSaver",
+                                "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", "GetSessionIdleTime"),
+                            (Message message, object state) => (double)message.GetBodyReader().ReadUInt32());
+                    case IdleSource.X11:
+                        return XScreenSaverQueryInfo(xDisplay, XDefaultRootWindow(xDisplay), xInfo) != 0
+                            ? Marshal.ReadInt64(xInfo, 24) : null;   // XScreenSaverInfo.idle
+                }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        static MessageBuffer IdleCall(Connection connection, string destination, string path, string @interface, string member)
+        {
+            using var writer = connection.GetMessageWriter();
+            writer.WriteMethodCallHeader(destination: destination, path: path, @interface: @interface, member: member);
+            return writer.CreateMessage();
+        }
+
+        static bool OpenX11()
+        {
+            try
+            {
+                xDisplay = XOpenDisplay(IntPtr.Zero);
+                if (xDisplay == IntPtr.Zero) return false;
+                xInfo = XScreenSaverAllocInfo();
+                return xInfo != IntPtr.Zero && XScreenSaverQueryInfo(xDisplay, XDefaultRootWindow(xDisplay), xInfo) != 0;
+            }
+            catch (Exception) { return false; }   // libXss not installed
+        }
+
+        [DllImport("libX11.so.6")] static extern IntPtr XOpenDisplay(IntPtr name);
+        [DllImport("libX11.so.6")] static extern IntPtr XDefaultRootWindow(IntPtr display);
+        [DllImport("libXss.so.1")] static extern IntPtr XScreenSaverAllocInfo();
+        [DllImport("libXss.so.1")] static extern int XScreenSaverQueryInfo(IntPtr display, IntPtr drawable, IntPtr info);
+
+        // ----- sounds -----
+
+        static readonly System.Collections.Generic.Dictionary<string, string> soundFiles = new();
+
+        /// <summary>Plays the bundled final-warning chime with whichever player the system has.</summary>
+        public static void PlayWarningSound() => PlaySound("warning");
+
+        /// <summary>The softer heads-up chime.</summary>
+        public static void PlayHeadsUpSound() => PlaySound("heads-up");
+
+        static void PlaySound(string name)
+        {
+            string soundFile;
+            try
+            {
+                if (!soundFiles.TryGetValue(name, out soundFile))
+                {
+                    soundFile = Path.Combine(Path.GetTempPath(), $"dead-mans-switch-{name}-{Environment.UserName}.wav");
+                    using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream($"DeadMansSwitch.{name}.wav");
                     using var file = File.Create(soundFile);
                     source.CopyTo(file);
+                    soundFiles[name] = soundFile;
                 }
             }
             catch (Exception) { return; }
