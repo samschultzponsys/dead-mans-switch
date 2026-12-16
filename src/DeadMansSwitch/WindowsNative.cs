@@ -79,6 +79,46 @@ namespace DeadMansSwitch
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool FlashWindowEx(ref FLASHWINFO pwfi);
 
+        public const uint WM_INPUT = 0x00FF;
+        const uint RIDEV_INPUTSINK = 0x100, RID_HEADER = 0x10000005;
+        const uint RIM_TYPEMOUSE = 0, RIM_TYPEKEYBOARD = 1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RAWINPUTDEVICE { public ushort usUsagePage; public ushort usUsage; public uint dwFlags; public IntPtr hwndTarget; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct RAWINPUTHEADER { public uint dwType; public uint dwSize; public IntPtr hDevice; public IntPtr wParam; }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
+
+        [DllImport("user32.dll")]
+        static extern uint GetRawInputData(IntPtr hRawInput, uint command, out RAWINPUTHEADER data, ref uint size, uint headerSize);
+
+        /// <summary>
+        /// Asks for Raw Input from every mouse and keyboard, even while another
+        /// app has the focus, so mouse and keyboard use can be told apart. Only
+        /// which kind of device was used is read, never keys or positions.
+        /// </summary>
+        public static bool RegisterRawInput(IntPtr hWnd)
+        {
+            var devices = new[]
+            {
+                new RAWINPUTDEVICE { usUsagePage = 1, usUsage = 2, dwFlags = RIDEV_INPUTSINK, hwndTarget = hWnd },   // mouse
+                new RAWINPUTDEVICE { usUsagePage = 1, usUsage = 6, dwFlags = RIDEV_INPUTSINK, hwndTarget = hWnd },   // keyboard
+            };
+            return RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
+        }
+
+        /// <summary>For WM_INPUT: true for a mouse, false for a keyboard, null for anything else.</summary>
+        public static bool? RawInputIsMouse(IntPtr lParam)
+        {
+            uint size = (uint)Marshal.SizeOf<RAWINPUTHEADER>();
+            if (GetRawInputData(lParam, RID_HEADER, out var header, ref size, size) == unchecked((uint)-1)) return null;
+            return header.dwType == RIM_TYPEMOUSE ? true : header.dwType == RIM_TYPEKEYBOARD ? false : null;
+        }
+
         /// <summary>
         /// Keeps Windows from sleeping on its own while on (the screen can still
         /// turn off). Applies to the calling thread, so always called from the UI thread.

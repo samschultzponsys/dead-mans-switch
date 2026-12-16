@@ -6,6 +6,25 @@ Versions are `MAJOR.MINOR` with a single-digit minor that rolls over after 9
 
 ## [Unreleased]
 
+## [2.0] - 2026-12-16
+
+### Added
+- **Choose which devices reset the timer.** "Mouse or keyboard use resets the
+  timer" is now **Using these resets the timer**, with Mouse and Keyboard
+  ticks. With both ticked, choose **Either one** (as before) or **Both
+  needed**: the mouse and the keyboard must each be used before the timer
+  resets. Windows and Linux X11 sessions can tell the devices apart. Wayland
+  desktops (GNOME, KDE) don't tell apps which device was used, so there any
+  input counts and "Both needed" is greyed out. If you had the old setting
+  on, both are ticked with "Either one".
+- `--watch-activity` prints what the app sees of mouse and keyboard use, to
+  check a desktop.
+
+### Fixed
+- The "Other copies installed" dialog didn't appear on the first start of a
+  new version, because "What's new" was showing. It now waits until you're
+  back at the timer.
+
 ## [1.9] - 2026-12-16
 
 ### Added

@@ -24,10 +24,12 @@ asleep or walk away.
    ask you to confirm first.
    Drag the slider under the ring to change the time left on the fly; it snaps
    to half minutes, with a notch at every minute.
-   With **Mouse or keyboard use resets the timer** turned on (off by
-   default), any click, key press or mouse movement resets it too, so you're
-   only interrupted once you've actually stepped away. Watching a video or
-   reading without touching anything doesn't count, so the timer still runs.
+   Under **Using these resets the timer** you can tick **Mouse**, **Keyboard**
+   or both (neither by default), so using them resets it too and you're only
+   interrupted once you've actually stepped away. With both ticked, choose
+   **Either one** or **Both needed** (the mouse and the keyboard must each be
+   used since the last reset). Watching a video or reading without touching
+   anything doesn't count, so the timer still runs.
    30 seconds before a check runs out, a **heads-up** plays a soft chime and
    brings the window back up without taking the keyboard from what you're
    doing.
@@ -115,7 +117,7 @@ Click the gear in the title bar:
 | Final warning | 60 seconds | 10-600 seconds |
 | When time runs out | Shut down | Shut down, Restart, Hibernate |
 | Keep the PC from going to sleep | On | |
-| Mouse or keyboard use resets the timer | Off | |
+| Using these resets the timer | Neither ticked | Mouse, Keyboard; with both: Either one, Both needed |
 | Heads-up 30 seconds before the check | On | |
 | Play sounds (heads-up and final warning) | On | |
 | Keep running in the tray when closed | Asked the first time you close it | |
@@ -135,11 +137,23 @@ each:
   your power settings. Choosing Sleep yourself still works, and so does the
   app's own shutdown, restart or hibernate. On Linux it asks the desktop
   through the XDG portal (GNOME, KDE and most others).
-- **Mouse or keyboard use resets the timer** reads how long the keyboard and
-  mouse have been idle, once a second. During the final warning, any input
-  ends it. Using the app's own window (such as dragging the slider) doesn't
-  count, so the slider still works. On Linux it needs GNOME, KDE or an X11
-  session; where the desktop doesn't report it, the setting is greyed out.
+- **Using these resets the timer** checks once a second for use of the
+  ticked devices since the timer last reset. During the final warning, the
+  same use ends it. Using the app's own window (such as dragging the slider)
+  doesn't count, so the slider still works. Only the time of the last input
+  is kept, never which keys or where.
+  - **Windows** and **Linux X11 sessions** tell mouse and keyboard apart
+    (Raw Input; XInput2), so every combination works.
+  - **Wayland desktops** (GNOME and KDE on Fedora, Ubuntu and others) only
+    tell apps that *some* input happened, not from which device; that's
+    kept private on purpose. There, using either resets the timer whatever
+    is ticked, and **Both needed** is greyed out.
+  - Where the desktop reports neither, the setting is greyed out.
+
+  To see what your desktop reports, run the app with `--watch-activity`
+  (Flatpak: `flatpak run io.github.samschultzponsys.DeadMansSwitch
+  --watch-activity`) and use the mouse and keyboard: it prints what it sees
+  each second for 20 seconds.
 - **Heads-up** brings the window back from the tray or the taskbar without
   stealing the keyboard. On Windows the taskbar button also flashes.
 
@@ -209,7 +223,8 @@ own, so one goes stale. The usual causes:
 
 About 15 seconds after it opens, the app looks for other copies (Flatpak for
 you and for all users, `.deb`, `.rpm`, Windows installs) and offers to remove
-them, keeping the one that's running. **Not now** stops it asking until the
+them, keeping the one that's running. If "What's new" or another page is open
+at that moment, it waits until you're back at the timer. **Not now** stops it asking until the
 set of copies changes. You can check any time with **Settings > Remove other
 copies of this app…** or the tray menu. It never deletes settings (both
 Flatpak copies share them anyway). Removing a copy for all users or a package
@@ -217,8 +232,25 @@ asks for your password. If it can't tell which copy is running, for example a
 portable copy or one run from a folder, it lists the others but removes
 nothing.
 
-To fix it by hand on Linux, keep the copy for you (the one updates install
-into) and remove the one for all users:
+To see every copy on Linux:
+
+```bash
+flatpak list --app --columns=application,version,installation | grep -i deadmansswitch
+```
+
+```bash
+rpm -q dead-mans-switch
+```
+
+```bash
+dpkg -l dead-mans-switch
+```
+
+Or ask the app, which also marks the running copy: `dead-mans-switch
+--list-copies`, or for the Flatpak `flatpak run --user
+io.github.samschultzponsys.DeadMansSwitch --list-copies` (`--system` for the
+all-users copy). To fix it by hand, keep the copy for you (the one updates
+install into) and remove the one for all users:
 
 ```bash
 flatpak uninstall --system io.github.samschultzponsys.DeadMansSwitch

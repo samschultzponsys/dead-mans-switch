@@ -62,10 +62,6 @@ namespace DeadMansSwitch
             return Task.CompletedTask;
         }
 
-        /// <summary>Whether keyboard and mouse activity can be read on this system.</summary>
-        public static Task<bool> ProbeIdleAsync() =>
-            OperatingSystem.IsWindows() ? Task.FromResult(true) : LinuxDesktop.ProbeIdleAsync();
-
         /// <summary>Milliseconds since the last keyboard or mouse input, or null if unknown.</summary>
         public static Task<double?> IdleMillisecondsAsync() =>
             OperatingSystem.IsWindows() ? Task.FromResult(WindowsNative.IdleMilliseconds()) : LinuxDesktop.IdleMillisecondsAsync();

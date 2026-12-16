@@ -32,7 +32,7 @@ namespace DeadMansSwitch
         const double RingSize = 232, RingThickness = 14;
         const int SpaceHotkeyId = 1;
         const double HeadsUpSeconds = 30;      // the heads-up comes this long before a check runs out
-        const int ActivityPollMs = 1000;       // how often keyboard and mouse idle time is read
+        const int ActivityPollMs = 1000;       // how often keyboard and mouse use is checked
         const double SliderStepSeconds = 30;   // the slider snaps to half minutes
         const double SliderThumbHalf = 10;     // Fluent's slider thumb is 20 wide; values run between its centres
         static readonly int[] TickMinuteSteps = { 1, 2, 5, 10, 15, 30, 60, 120, 240 };
@@ -52,7 +52,6 @@ namespace DeadMansSwitch
         readonly Settings settings;
         readonly bool headless;   // --selftest/--screenshot: no real window, tray or hotkeys
         readonly DispatcherTimer timer, updateTimer, activityTimer;
-        readonly string activityNoteText;
         readonly List<Control> panels;
 
         Phase phase;
@@ -71,8 +70,8 @@ namespace DeadMansSwitch
         Control currentPanel;
         bool headsUpDone;      // the heads-up for this check was given
         bool keptAwake;        // the system was asked not to sleep
-        bool idleReadable;     // keyboard and mouse idle time can be read on this system
-        bool readingIdle;
+        bool readingActivity;
+        DateTime activityBaseline;   // input after this counts; moved on by every reset
         bool syncingSlider;    // the slider is being moved to follow the countdown, not by the user
         bool draggingSlider;
 
@@ -158,8 +157,8 @@ namespace DeadMansSwitch
             updateTimer.Tick += async (s, e) => await CheckForUpdate();
             activityTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ActivityPollMs) };
             activityTimer.Tick += async (s, e) => await CheckActivity();
-            activityNoteText = ActivityNote.Text;
-            idleReadable = headless;   // headless: shown as available; the self-test feeds it readings
+            MouseBox.IsCheckedChanged += (s, e) => ShowActivityAvailability();
+            KeyboardBox.IsCheckedChanged += (s, e) => ShowActivityAvailability();
             ShowActivityAvailability();
 
             if (!headless && settings.CloseToTray == true && Platform.TraySupported) EnsureTray();
@@ -170,6 +169,8 @@ namespace DeadMansSwitch
                 FitToSystem();
                 timer.Start();
                 if (headless) return;
+                if (OperatingSystem.IsWindows())
+                    Activity.SetWindowsRawInput(TryGetPlatformHandle()?.Handle is IntPtr h && WindowsNative.RegisterRawInput(h));
                 _ = ProbeActivity();
                 _ = CheckOtherCopiesSoon();
 
@@ -215,7 +216,13 @@ namespace DeadMansSwitch
             Win32Properties.AddWndProcHookCallback(this, (IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
             {
                 if (!OperatingSystem.IsWindows()) return IntPtr.Zero;
-                if (msg == WindowsNative.WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == WindowsNative.SC_KEYMENU)
+                if (msg == WindowsNative.WM_INPUT)
+                {
+                    bool? mouse = WindowsNative.RawInputIsMouse(lParam);
+                    if (mouse == true) Activity.NoteMouse();
+                    else if (mouse == false) Activity.NoteKeyboard();
+                }
+                else if (msg == WindowsNative.WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == WindowsNative.SC_KEYMENU)
                     handled = true;
                 else if (msg == WindowsNative.WM_HOTKEY && wParam.ToInt64() == SpaceHotkeyId)
                 {
@@ -271,11 +278,13 @@ namespace DeadMansSwitch
             TimeSliderMax.Text = FormatClock((int)phaseSeconds);
             DrawTicks();
             headsUpDone = false;
+            activityBaseline = DateTime.Now;
             FillRow(StopBtn, alone: false, column: 2);
             ShowPauseState();
             _ = UpdateKeepAwake();
             UpdateActivityTimer();
             Refresh();
+            if (copiesWaiting && currentPanel == MainPanel) ShowPanel(MainPanel);   // after a final warning
         }
 
         void StartWarning()
@@ -309,7 +318,7 @@ namespace DeadMansSwitch
             if (phase != Phase.Check || failed) return;
             paused = !paused;
             if (paused) pausedRemaining = Math.Max(0, (deadline - DateTime.Now).TotalSeconds);
-            else deadline = DateTime.Now.AddSeconds(pausedRemaining);
+            else { deadline = DateTime.Now.AddSeconds(pausedRemaining); activityBaseline = DateTime.Now; }
             ShowPauseState();
             _ = UpdateKeepAwake();
             UpdateActivityTimer();
@@ -324,7 +333,7 @@ namespace DeadMansSwitch
             TimeLabel.Text = paused ? "paused" : "until next check";
             StatusText.Text = paused
                 ? "Paused. Nothing happens until you resume."
-                : (settings.ResetOnActivity == true && idleReadable ? "Using the mouse or keyboard resets it. " : "")
+                : ActivityStatus()
                   + $"If nobody answers: {settings.WarnSeconds}-second warning, then {ActionNoun}.";
             SetTrayPause(paused, enabled: true);
         }
@@ -430,51 +439,86 @@ namespace DeadMansSwitch
             return Platform.SetKeepAwake(want);
         }
 
+        bool ActivityAvailable => headless || Activity.Available;   // headless: the self-test feeds readings
+        bool PerDevice => headless || Activity.PerDevice;
+        bool MouseOn => settings.ActivityMouse == true;
+        bool KeyboardOn => settings.ActivityKeyboard == true;
+        bool ActivityOn => MouseOn || KeyboardOn;
+        bool NeedsBoth => MouseOn && KeyboardOn && settings.ActivityNeedsAll == true;
+
         async Task ProbeActivity()
         {
-            idleReadable = await Platform.ProbeIdleAsync();
+            await Activity.ProbeAsync();
             ShowActivityAvailability();
-            ShowPauseState();
+            if (phase == Phase.Check && !failed) ShowPauseState();
             UpdateActivityTimer();
+        }
+
+        /// <summary>The first part of the status line, saying what resets the timer.</summary>
+        string ActivityStatus()
+        {
+            if (!ActivityOn || !ActivityAvailable) return "";
+            if (!PerDevice || (MouseOn && KeyboardOn && !NeedsBoth)) return "Using the mouse or keyboard resets it. ";
+            if (NeedsBoth) return "Using both the mouse and the keyboard resets it. ";
+            return MouseOn ? "Using the mouse resets it. " : "Using the keyboard resets it. ";
         }
 
         void ShowActivityAvailability()
         {
-            ActivityBox.IsEnabled = idleReadable;
-            ActivityNote.Text = idleReadable ? activityNoteText
-                : "Not available here: this desktop doesn't tell apps when the keyboard and mouse were last used.";
+            bool available = ActivityAvailable;
+            MouseBox.IsEnabled = KeyboardBox.IsEnabled = available;
+            NeedsGrid.IsEnabled = available && PerDevice && MouseBox.IsChecked == true && KeyboardBox.IsChecked == true;
+            NeedsGrid.Opacity = NeedsGrid.IsEnabled ? 1 : 0.4;   // only means something with both ticked
+            ActivityNote.Text = !available
+                ? "Not available here: this desktop doesn't tell apps when the keyboard and mouse were last used."
+                : !PerDevice
+                ? "This desktop only tells apps that the mouse or keyboard was used, not which one (Wayland desktops keep that private), so here using either resets the timer."
+                : "Moving, clicking or scrolling counts as the mouse; any key as the keyboard. With both ticked, choose whether either one is enough or both are needed. Watching a video or reading without touching anything doesn't count.";
         }
 
         void UpdateActivityTimer()
         {
-            bool want = settings.ResetOnActivity == true && idleReadable && !paused && !failed && !headless;
+            bool want = ActivityOn && ActivityAvailable && !paused && !failed && !headless;
             if (want) activityTimer.Start();
             else activityTimer.Stop();
         }
 
         async Task CheckActivity()
         {
-            if (readingIdle) return;   // the last reading hasn't come back yet
-            readingIdle = true;
-            try
-            {
-                if (await Platform.IdleMillisecondsAsync() is double idle) OnIdleReading(idle);
-            }
-            finally { readingIdle = false; }
+            if (readingActivity) return;   // the last reading hasn't come back yet
+            readingActivity = true;
+            try { EvaluateActivity(await Activity.ReadAsync(), Activity.PerDevice); }
+            finally { readingActivity = false; }
         }
 
         /// <summary>
-        /// Any input since the last reading counts as "I'm here". Input in this
-        /// window while the timer counts doesn't: that's someone using the
-        /// slider (or about to click a button that does it anyway).
+        /// Resets the timer when the chosen devices were used since it last reset:
+        /// either one, or with "Both needed", each of them. Where the system can't
+        /// tell the devices apart, any input counts. Input in this window while
+        /// the timer counts doesn't: that's someone using the slider (or about to
+        /// click a button that resets it anyway).
         /// </summary>
-        void OnIdleReading(double idleMs)
+        void EvaluateActivity(InputTimes times, bool perDevice)
         {
-            if (settings.ResetOnActivity != true || paused || failed) return;
-            if (idleMs >= ActivityPollMs + 500) return;   // nothing new since the last look
+            if (!ActivityOn || paused || failed) return;
+            var now = DateTime.Now;
+            if (phase == Phase.Check && (draggingSlider || (IsActive && (IsPointerOver || TimeSlider.IsFocused))))
+            {
+                activityBaseline = now;
+                return;
+            }
+            bool Used(DateTime? when) => when is DateTime w && w > activityBaseline;
+            bool reset;
+            if (!perDevice) reset = Used(times.Any);
+            else
+            {
+                bool mouse = MouseOn && Used(times.Mouse), keyboard = KeyboardOn && Used(times.Keyboard);
+                reset = NeedsBoth ? mouse && keyboard : mouse || keyboard;
+            }
+            if (!reset) return;
             if (phase == Phase.Warn) { ImHere(); return; }
-            if (draggingSlider || (IsActive && (IsPointerOver || TimeSlider.IsFocused))) return;
-            deadline = DateTime.Now.AddSeconds(phaseSeconds);
+            deadline = now.AddSeconds(phaseSeconds);
+            activityBaseline = now;
             headsUpDone = false;
             Refresh();
         }
@@ -535,6 +579,11 @@ namespace DeadMansSwitch
         /// </summary>
         void ShowPanel(Control panel)
         {
+            if (panel == MainPanel && copiesWaiting && phase == Phase.Check && !headless)
+            {
+                copiesWaiting = false;
+                Dispatcher.UIThread.Post(async () => await CheckOtherCopies(asked: false));
+            }
             currentPanel = panel;
             foreach (var p in panels)
             {
@@ -761,7 +810,10 @@ namespace DeadMansSwitch
             HibernateOpt.IsChecked = from.EndAction == EndAction.Hibernate;
             SoundBox.IsChecked = from.PlaySound;
             KeepAwakeBox.IsChecked = from.KeepAwake;
-            ActivityBox.IsChecked = from.ResetOnActivity == true && idleReadable;
+            MouseBox.IsChecked = from.ActivityMouse == true;
+            KeyboardBox.IsChecked = from.ActivityKeyboard == true;
+            BothOpt.IsChecked = from.ActivityNeedsAll == true;
+            EitherOpt.IsChecked = from.ActivityNeedsAll != true;
             HeadsUpBox.IsChecked = from.HeadsUp;
             TrayBox.IsChecked = from.CloseToTray == true && Platform.TraySupported;
             UpdatesBox.IsChecked = from.CheckForUpdates;
@@ -805,7 +857,13 @@ namespace DeadMansSwitch
                                : EndAction.Shutdown;
             settings.PlaySound = SoundBox.IsChecked == true;
             settings.KeepAwake = KeepAwakeBox.IsChecked == true;
-            if (idleReadable) settings.ResetOnActivity = ActivityBox.IsChecked == true;
+            if (ActivityAvailable)
+            {
+                settings.ActivityMouse = MouseBox.IsChecked == true;
+                settings.ActivityKeyboard = KeyboardBox.IsChecked == true;
+                settings.ActivityNeedsAll = BothOpt.IsChecked == true;
+                settings.ResetOnActivity = settings.ActivityMouse == true || settings.ActivityKeyboard == true;
+            }
             settings.HeadsUp = HeadsUpBox.IsChecked == true;
             if (Platform.TraySupported) settings.CloseToTray = TrayBox.IsChecked == true;
             settings.CheckForUpdates = UpdatesBox.IsChecked == true;
@@ -913,6 +971,7 @@ namespace DeadMansSwitch
 
         List<InstalledCopy> otherCopies;
         bool checkingCopies;
+        bool copiesWaiting;   // found while something else was on screen; shown on the way back to the timer
 
         /// <summary>Shortly after start, offer to remove other installs (once per set of copies, unless asked again).</summary>
         async Task CheckOtherCopiesSoon()
@@ -942,9 +1001,14 @@ namespace DeadMansSwitch
                 }
                 var current = copies.FirstOrDefault(c => c.IsCurrent);
                 var others = copies.Where(c => !c.IsCurrent).ToList();
-                if (!asked && (others.Count == 0 || current == null || Copies.Signature(others) == settings.DismissedCopies
-                               || currentPanel != MainPanel || phase != Phase.Check))
+                if (!asked && (others.Count == 0 || current == null || Copies.Signature(others) == settings.DismissedCopies))
                     return;
+                if (!asked && (currentPanel != MainPanel || phase != Phase.Check))
+                {
+                    // e.g. "What's new" opens on the first start of a version: wait until it's closed.
+                    copiesWaiting = true;
+                    return;
+                }
                 ShowCopiesFound(current, others);
             }
             finally { checkingCopies = false; }
@@ -1151,21 +1215,38 @@ namespace DeadMansSwitch
             ImHere();
             if (phase != Phase.Check) throw new Exception("I'm here did not leave the warning.");
 
-            // Keyboard and mouse activity (readings as the idle monitor would give them).
-            bool? wasActivity = settings.ResetOnActivity, wasHeadsUp = settings.HeadsUp;
-            settings.ResetOnActivity = true;
-            deadline = DateTime.Now.AddSeconds(40);
-            OnIdleReading(60_000);   // nobody touched anything: keeps counting
-            if ((deadline - DateTime.Now).TotalSeconds > 41) throw new Exception("Idle time reset the timer.");
-            OnIdleReading(200);      // input just now
-            if ((deadline - DateTime.Now).TotalSeconds < phaseSeconds - 1) throw new Exception("Mouse or keyboard use didn't reset the timer.");
+            // Keyboard and mouse activity, as the input sources would report it.
+            bool? wasMouse = settings.ActivityMouse, wasKeyboard = settings.ActivityKeyboard,
+                  wasNeedsAll = settings.ActivityNeedsAll, wasHeadsUp = settings.HeadsUp;
+            DateTime old = DateTime.Now.AddMinutes(-5);
+            DateTime Fresh() => DateTime.Now.AddMilliseconds(5);
+            bool WasReset() => (deadline - DateTime.Now).TotalSeconds > phaseSeconds - 1;
+            void Expect(bool reset, InputTimes times, bool perDevice, string what)
+            {
+                StartCheck();
+                deadline = DateTime.Now.AddSeconds(40);
+                EvaluateActivity(times, perDevice);
+                if (WasReset() != reset) throw new Exception(what);
+            }
+
+            settings.ActivityMouse = settings.ActivityKeyboard = true;
+            settings.ActivityNeedsAll = false;
+            Expect(false, new InputTimes(old, old, old), true, "Input from before the last reset reset the timer.");
+            Expect(true, new InputTimes(Fresh(), old, Fresh()), true, "Mouse use didn't reset the timer (either one).");
+            Expect(true, new InputTimes(old, Fresh(), Fresh()), true, "Keyboard use didn't reset the timer (either one).");
+            settings.ActivityNeedsAll = true;
+            Expect(false, new InputTimes(Fresh(), old, Fresh()), true, "Mouse alone reset the timer with both needed.");
+            Expect(true, new InputTimes(Fresh(), Fresh(), Fresh()), true, "Mouse and keyboard together didn't reset the timer.");
+            settings.ActivityMouse = false;
+            Expect(false, new InputTimes(Fresh(), old, Fresh()), true, "Mouse use reset the timer with only the keyboard chosen.");
+            Expect(true, new InputTimes(old, Fresh(), Fresh()), true, "Keyboard use didn't reset the timer with only the keyboard chosen.");
+            Expect(true, new InputTimes(null, null, Fresh()), false, "Any input didn't count where devices can't be told apart.");
+            settings.ActivityMouse = true;
             StartWarning();
-            OnIdleReading(200);
-            if (phase != Phase.Check) throw new Exception("Mouse or keyboard use didn't end the final warning.");
-            settings.ResetOnActivity = false;
-            deadline = DateTime.Now.AddSeconds(40);
-            OnIdleReading(200);
-            if ((deadline - DateTime.Now).TotalSeconds > 41) throw new Exception("Activity reset the timer with the setting off.");
+            EvaluateActivity(new InputTimes(Fresh(), Fresh(), Fresh()), true);
+            if (phase != Phase.Check) throw new Exception("Mouse and keyboard use didn't end the final warning.");
+            settings.ActivityMouse = settings.ActivityKeyboard = false;
+            Expect(false, new InputTimes(Fresh(), Fresh(), Fresh()), true, "Activity reset the timer with it turned off.");
 
             // The heads-up comes once, 30 seconds before the check runs out.
             settings.HeadsUp = true;
@@ -1176,7 +1257,9 @@ namespace DeadMansSwitch
             deadline = DateTime.Now.AddSeconds(HeadsUpSeconds - 1);
             Tick();
             if (!headsUpDone || phase != Phase.Check) throw new Exception("The heads-up didn't come.");
-            settings.ResetOnActivity = wasActivity;
+            settings.ActivityMouse = wasMouse;
+            settings.ActivityKeyboard = wasKeyboard;
+            settings.ActivityNeedsAll = wasNeedsAll;
             settings.HeadsUp = wasHeadsUp;
             StartCheck();
             timer.Stop();

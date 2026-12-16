@@ -42,8 +42,21 @@ namespace DeadMansSwitch
         /// <summary>Keep the PC from going to sleep on its own while the timer counts down.</summary>
         public bool? KeepAwake { get; set; }
 
-        /// <summary>Any keyboard or mouse input counts as "I'm here". Watching or reading without input doesn't.</summary>
+        /// <summary>
+        /// Activity resets the timer: on when <see cref="ActivityMouse"/> or
+        /// <see cref="ActivityKeyboard"/> is. Kept so settings from 1.8 carry over
+        /// (it was one switch for "mouse or keyboard").
+        /// </summary>
         public bool? ResetOnActivity { get; set; }
+
+        /// <summary>Mouse use (moving, clicking, scrolling) resets the timer.</summary>
+        public bool? ActivityMouse { get; set; }
+
+        /// <summary>Keyboard use resets the timer.</summary>
+        public bool? ActivityKeyboard { get; set; }
+
+        /// <summary>With both devices chosen: both must be used (true) rather than either one (false).</summary>
+        public bool? ActivityNeedsAll { get; set; }
 
         /// <summary>Chime and bring the window up shortly before a check runs out.</summary>
         public bool? HeadsUp { get; set; }
@@ -97,7 +110,12 @@ namespace DeadMansSwitch
             PlaySound ??= true;
             CheckForUpdates ??= true;
             KeepAwake ??= true;
-            ResetOnActivity ??= false;
+            if (ActivityMouse == null && ActivityKeyboard == null)
+                ActivityMouse = ActivityKeyboard = ResetOnActivity == true;   // 1.8's switch meant either one
+            ActivityMouse ??= false;
+            ActivityKeyboard ??= false;
+            ActivityNeedsAll ??= false;
+            ResetOnActivity = ActivityMouse == true || ActivityKeyboard == true;
             HeadsUp ??= true;
             AutoInstallUpdates ??= true;
         }

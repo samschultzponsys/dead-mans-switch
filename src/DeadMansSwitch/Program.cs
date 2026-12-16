@@ -14,6 +14,8 @@ namespace DeadMansSwitch
         {
             if (args.Contains("--selftest")) return SelfTest(args);
             if (args.Contains("--list-copies")) return ListCopies();
+            int watch = Array.IndexOf(args, "--watch-activity");
+            if (watch >= 0) return WatchActivity(watch + 1 < args.Length && int.TryParse(args[watch + 1], out int sec) ? sec : 20);
             int shot = Array.IndexOf(args, "--screenshot");
             if (shot >= 0 && shot + 1 < args.Length) return Screenshots(args[shot + 1]);
 
@@ -49,6 +51,28 @@ namespace DeadMansSwitch
             Dispatcher.UIThread.RunJobs();
             window.SaveScreenshots(dir);
             Console.WriteLine($"Screenshots saved to {dir}");
+            return 0;
+        }
+
+        /// <summary>Prints mouse and keyboard use as the app sees it, once a second (for checking a desktop).</summary>
+        static int WatchActivity(int seconds)
+        {
+            Activity.ProbeAsync().GetAwaiter().GetResult();
+            Console.WriteLine(!Activity.Available ? "This desktop doesn't report keyboard and mouse use."
+                : Activity.PerDevice ? "Mouse and keyboard are told apart here." : "Only 'any input' is reported here (mouse and keyboard can't be told apart).");
+            if (!Activity.Available) return 1;
+            DateTime? lastMouse = null, lastKeyboard = null, lastAny = null;
+            for (int i = 0; i < seconds; i++)
+            {
+                System.Threading.Thread.Sleep(1000);
+                var t = Activity.ReadAsync().GetAwaiter().GetResult();
+                var used = new System.Collections.Generic.List<string>();
+                if (t.Mouse != lastMouse && t.Mouse != null) used.Add("mouse");
+                if (t.Keyboard != lastKeyboard && t.Keyboard != null) used.Add("keyboard");
+                if (!Activity.PerDevice && t.Any is DateTime a && (lastAny == null || (a - lastAny.Value).TotalMilliseconds > 300)) used.Add("input");
+                (lastMouse, lastKeyboard, lastAny) = (t.Mouse, t.Keyboard, t.Any);
+                Console.WriteLine($"{i + 1,3}s  {(used.Count == 0 ? "-" : string.Join(" + ", used))}");
+            }
             return 0;
         }
 
