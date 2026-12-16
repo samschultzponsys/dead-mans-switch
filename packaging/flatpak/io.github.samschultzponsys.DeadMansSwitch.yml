@@ -16,6 +16,10 @@ finish-args:
   - --device=dri
   # Update checks against GitHub.
   - --share=network
+  # Run flatpak and the package tools on the host (flatpak-spawn --host): to install
+  # updates into the installation it runs from, and to find and remove other copies
+  # of the app (a second Flatpak, a .deb or .rpm). Only ever used for those.
+  - --talk-name=org.freedesktop.Flatpak
   # The final-warning sound.
   - --socket=pulseaudio
   # Shutting down, restarting or hibernating through systemd-logind.

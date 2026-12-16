@@ -57,6 +57,9 @@ namespace DeadMansSwitch
         /// <summary>The newest available release whose notes were already shown.</summary>
         public string SeenReleaseNotesFor { get; set; }
 
+        /// <summary>The set of other copies the user said "Not now" to removing (see <see cref="Copies.Signature"/>).</summary>
+        public string DismissedCopies { get; set; }
+
         /// <summary>Install a newer version as soon as the app opens.</summary>
         public bool? AutoInstallUpdates { get; set; }
 

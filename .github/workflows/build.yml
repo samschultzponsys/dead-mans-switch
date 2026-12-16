@@ -44,6 +44,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq rpm
           packaging/linux/build-packages.sh "$(cat VERSION)" dist/linux-x64 dist
+          cp VERSION dist/   # for the install tests below
 
       - name: Test the .deb on Debian
         run: |
@@ -51,14 +52,16 @@ jobs:
             set -e
             apt-get update -qq
             apt-get install -y -qq --no-install-recommends /dist/*.deb > /dev/null
-            dead-mans-switch --selftest --expect-kind deb'
+            dead-mans-switch --selftest --expect-kind deb
+            dead-mans-switch --list-copies | tee /dev/stderr | grep -qx ".deb package, version $(cat /dist/VERSION) (this copy)"'
 
       - name: Test the .rpm on Fedora
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest bash -c '
             set -e
             dnf install -y -q /dist/*.rpm
-            dead-mans-switch --selftest --expect-kind rpm'
+            dead-mans-switch --selftest --expect-kind rpm
+            dead-mans-switch --list-copies | tee /dev/stderr | grep -qx ".rpm package, version $(cat /dist/VERSION) (this copy)"'
 
       - name: Prepare Flatpak input
         run: |

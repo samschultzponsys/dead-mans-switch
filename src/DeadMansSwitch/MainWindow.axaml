@@ -150,6 +150,8 @@
                 <TextBlock Text="Updates" Classes="label" Margin="0,16,0,2"/>
                 <CheckBox x:Name="UpdatesBox" Content="Check for updates when the app opens"/>
                 <CheckBox x:Name="AutoInstallBox" Content="Install them automatically" Margin="0,2,0,0"/>
+                <Button x:Name="CopiesBtn" Classes="link" Content="Remove other copies of this app…"
+                        HorizontalAlignment="Left" Margin="0,8,0,0"/>
 
                 <TextBlock Text="GitHub token (optional)" Classes="label" Margin="0,14,0,6"/>
                 <TextBox x:Name="TokenBox" PasswordChar="•" Watermark="Paste a token to save a new one"/>
@@ -189,6 +191,23 @@
           </StackPanel>
 
           <!-- Shared by the Pause and Stop confirmations; MainWindow fills it in. -->
+          <!-- Other installs of the app (another Flatpak, a .deb/.rpm, another Windows install). -->
+          <DockPanel x:Name="CopiesPanel">
+            <TextBlock DockPanel.Dock="Top" Text="Other copies installed" Foreground="{StaticResource TextBrush}"
+                       FontSize="18" FontWeight="SemiBold" Margin="0,16,0,10"/>
+            <Grid DockPanel.Dock="Bottom" Margin="0,12,0,0" ColumnDefinitions="*,10,*">
+              <Button x:Name="CopiesNotNowBtn" Classes="ghost" Content="Not now" Height="40"/>
+              <Button x:Name="CopiesRemoveBtn" Grid.Column="2" Classes="primary" Content="Remove them" Height="40" FontSize="14"/>
+            </Grid>
+            <ScrollViewer Height="300" VerticalAlignment="Top">
+              <StackPanel Margin="0,0,14,0" Spacing="8">
+                <TextBlock x:Name="CopiesIntro" Foreground="{StaticResource MutedBrush}" FontSize="13" TextWrapping="Wrap"/>
+                <StackPanel x:Name="CopiesList" Spacing="6"/>
+                <TextBlock x:Name="CopiesNote" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap"/>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+
           <StackPanel x:Name="ConfirmPanel" VerticalAlignment="Center">
             <Path x:Name="ConfirmIcon" StrokeThickness="2.2" Width="34" Height="34" Stretch="Uniform"
                   HorizontalAlignment="Center"/>

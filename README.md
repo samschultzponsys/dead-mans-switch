@@ -180,14 +180,49 @@ reopens on the new version, showing what changed:
   copy is updated in its own folder.
 - **Linux .deb / .rpm:** the new package is downloaded and installed with your
   system's package manager, so the system asks for your password first.
-- **Flatpak:** a sandboxed app can't update itself, so the update button opens
-  the download page instead. Install the new `.flatpak` the same way as the
-  first one.
+- **Flatpak:** the new `.flatpak` is downloaded and installed into the same
+  installation the app runs from: for just you (`--user`) or for all users
+  (`--system`, which asks for your password). It never adds a second copy. To
+  do this the Flatpak may run `flatpak` on the host (`flatpak-spawn --host`).
+  Flatpaks of 1.8 and earlier can't, so update those once by hand to 1.9;
+  after that they update themselves. If that permission is removed (e.g. in
+  Flatseal), the update button opens the download page instead.
+- **Run from a folder** (not installed): the update button opens the download
+  page.
 
 While the app is running it checks again every 6 hours, but doesn't interrupt:
 a banner offers the update, and its notes are shown once. With automatic
 installs off, the same happens at launch. If GitHub can't be reached, nothing
 is shown and the timer runs as normal.
+
+## Other copies of the app
+
+Installing a second way leaves two copies side by side, each updating on its
+own, so one goes stale. The usual causes:
+
+- **Flatpak for you and for all users.** `flatpak install --user` installs it
+  for you; double-clicking the `.flatpak` in GNOME Software installs it for
+  all users. `flatpak list` then shows it twice.
+- **A .deb or .rpm next to the Flatpak.** Two apps with the same name in the
+  menu.
+- **Windows,** installed both for you and for all users.
+
+About 15 seconds after it opens, the app looks for other copies (Flatpak for
+you and for all users, `.deb`, `.rpm`, Windows installs) and offers to remove
+them, keeping the one that's running. **Not now** stops it asking until the
+set of copies changes. You can check any time with **Settings > Remove other
+copies of this app…** or the tray menu. It never deletes settings (both
+Flatpak copies share them anyway). Removing a copy for all users or a package
+asks for your password. If it can't tell which copy is running, for example a
+portable copy or one run from a folder, it lists the others but removes
+nothing.
+
+To fix it by hand on Linux, keep the copy for you (the one updates install
+into) and remove the one for all users:
+
+```bash
+flatpak uninstall --system io.github.samschultzponsys.DeadMansSwitch
+```
 
 ## Versioning
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -84,7 +85,7 @@ namespace DeadMansSwitch
             Updater.Token = settings.GitHubToken;
             InitializeComponent();
 
-            panels = new List<Control> { MainPanel, SettingsPanel, ChangelogPanel, AskTrayPanel, ConfirmPanel };
+            panels = new List<Control> { MainPanel, SettingsPanel, ChangelogPanel, AskTrayPanel, ConfirmPanel, CopiesPanel };
             ShowPanel(MainPanel);
             VersionBtn.Content = "v" + Updater.Current;
             if (!Platform.TraySupported)
@@ -131,6 +132,9 @@ namespace DeadMansSwitch
             TimeSlider.PointerCaptureLost += (s, e) => draggingSlider = false;
             TimeTicks.SizeChanged += (s, e) => DrawTicks();
             ChangelogUpdateBtn.Click += async (s, e) => await InstallUpdate();
+            CopiesBtn.Click += async (s, e) => await CheckOtherCopies(asked: true);
+            CopiesNotNowBtn.Click += (s, e) => CopiesNotNow();
+            CopiesRemoveBtn.Click += async (s, e) => await RemoveOtherCopies();
 
             // Seen before the focused control gets it, so these work wherever focus is.
             AddHandler(KeyDownEvent, (s, e) =>
@@ -167,6 +171,7 @@ namespace DeadMansSwitch
                 timer.Start();
                 if (headless) return;
                 _ = ProbeActivity();
+                _ = CheckOtherCopiesSoon();
 
                 // First start of this version: show what changed.
                 string current = Updater.Current.ToString();
@@ -598,6 +603,8 @@ namespace DeadMansSwitch
             imHere.Click += (s, e) => ImHere();
             trayPauseItem = new NativeMenuItem("Pause");
             trayPauseItem.Click += (s, e) => PauseOrResume();
+            var copies = new NativeMenuItem("Remove other copies…");
+            copies.Click += async (s, e) => { ShowWindow(); await CheckOtherCopies(asked: true); };
             var quit = new NativeMenuItem("Stop timer and quit");
             quit.Click += (s, e) => AskToConfirm(Confirm.Quit);
 
@@ -606,7 +613,7 @@ namespace DeadMansSwitch
             {
                 Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DeadMansSwitch/Assets/" + icon))),
                 ToolTipText = "Dead Man's Switch",
-                Menu = new NativeMenu { open, imHere, trayPauseItem, new NativeMenuItemSeparator(), quit },
+                Menu = new NativeMenu { open, imHere, trayPauseItem, new NativeMenuItemSeparator(), copies, quit },
                 IsVisible = true,
             };
             tray.Clicked += (s, e) => ShowWindow();
@@ -876,7 +883,7 @@ namespace DeadMansSwitch
             if (IsVisible) MaybeShowReleaseNotes();
         }
 
-        /// <summary>Installs the update, or opens its download page where this copy can't install it (Flatpak).</summary>
+        /// <summary>Installs the update, or opens its download page where this copy can't install it (a build run from a folder).</summary>
         async Task InstallUpdate()
         {
             if (update == null) return;
@@ -902,7 +909,121 @@ namespace DeadMansSwitch
             }
         }
 
+        // ----- other copies of the app -----
+
+        List<InstalledCopy> otherCopies;
+        bool checkingCopies;
+
+        /// <summary>Shortly after start, offer to remove other installs (once per set of copies, unless asked again).</summary>
+        async Task CheckOtherCopiesSoon()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(15));
+            await CheckOtherCopies(asked: false);
+        }
+
+        /// <summary>
+        /// Lists every install and shows the other ones. Unasked, it stays quiet
+        /// when there are none, when it can't tell which copy is running, when
+        /// they were already turned down, or while something else is on screen.
+        /// </summary>
+        async Task CheckOtherCopies(bool asked)
+        {
+            if (checkingCopies) return;
+            checkingCopies = true;
+            try
+            {
+                if (asked) ShowCopies(null, null, "Looking for other copies…", "");
+                var copies = await Copies.ListAsync();
+                if (copies == null)
+                {
+                    if (asked) ShowCopies(null, null, "Other copies can't be looked for from here.",
+                        "This Flatpak isn't allowed to run commands outside its sandbox. Check with 'flatpak list' in a terminal.");
+                    return;
+                }
+                var current = copies.FirstOrDefault(c => c.IsCurrent);
+                var others = copies.Where(c => !c.IsCurrent).ToList();
+                if (!asked && (others.Count == 0 || current == null || Copies.Signature(others) == settings.DismissedCopies
+                               || currentPanel != MainPanel || phase != Phase.Check))
+                    return;
+                ShowCopiesFound(current, others);
+            }
+            finally { checkingCopies = false; }
+        }
+
+        void ShowCopiesFound(InstalledCopy current, List<InstalledCopy> others)
+        {
+            otherCopies = others;
+            if (others.Count == 0)
+                ShowCopies(current, others, "No other copies are installed.", "");
+            else if (current == null)
+                ShowCopies(current, others, "Dead Man's Switch is installed more than once:",
+                    "It can't tell which of these is running (for example, a portable copy or one run from a folder), so it won't remove any.");
+            else
+                ShowCopies(current, others, "Dead Man's Switch is also installed another way. Each copy updates separately, so the others go out of date:",
+                    "Removing them keeps your settings. Removing a system-wide copy or a package asks for your password.",
+                    canRemove: true);
+        }
+
+        void ShowCopies(InstalledCopy current, List<InstalledCopy> others, string intro, string note, bool canRemove = false)
+        {
+            CopiesIntro.Text = intro;
+            CopiesNote.Text = note;
+            CopiesList.Children.Clear();
+            void Row(string text, bool muted) => CopiesList.Children.Add(new TextBlock
+            {
+                Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                Foreground = (IBrush)Application.Current.FindResource(muted ? "MutedBrush" : "TextBrush"),
+            });
+            foreach (var c in others ?? new List<InstalledCopy>()) Row("•  " + c, muted: false);
+            if (current != null) Row($"Keeping this copy: {current}", muted: true);
+            CopiesRemoveBtn.IsVisible = canRemove;
+            CopiesRemoveBtn.IsEnabled = CopiesNotNowBtn.IsEnabled = true;
+            CopiesNotNowBtn.Content = canRemove ? "Not now" : "Close";
+            FillRow(CopiesNotNowBtn, alone: !canRemove, column: 0);
+            if (currentPanel != CopiesPanel && phase == Phase.Check) ShowPanel(CopiesPanel);
+        }
+
+        void CopiesNotNow()
+        {
+            // Not asked again until the set of other copies changes.
+            if (CopiesRemoveBtn.IsVisible && otherCopies?.Count > 0)
+            {
+                settings.DismissedCopies = Copies.Signature(otherCopies);
+                TrySave();
+            }
+            ShowPanel(MainPanel);
+        }
+
+        async Task RemoveOtherCopies()
+        {
+            if (otherCopies == null || otherCopies.Count == 0) return;
+            CopiesRemoveBtn.IsEnabled = CopiesNotNowBtn.IsEnabled = false;
+            var problems = new List<string>();
+            foreach (var copy in otherCopies)
+            {
+                CopiesNote.Text = $"Removing: {copy.Label}…";
+                if (await Copies.RemoveAsync(copy) is string problem) problems.Add($"{copy.Label}: {problem}");
+            }
+
+            // Look again and say what's left.
+            var after = await Copies.ListAsync() ?? new List<InstalledCopy>();
+            var current = after.FirstOrDefault(c => c.IsCurrent);
+            var left = after.Where(c => !c.IsCurrent).ToList();
+            ShowCopies(current, left,
+                left.Count == 0 ? "Done. This is now the only copy installed." : "Not everything could be removed. Still installed:",
+                string.Join("\n", problems));
+            otherCopies = left;
+            if (left.Count > 0) settings.DismissedCopies = null;   // still there: ask again next time
+        }
+
         // ----- CI helpers -----
+
+        static InstalledCopy[] SampleCopies() => new[]
+        {
+            new InstalledCopy { Key = "flatpak:user", Label = "Flatpak, installed for you", Version = Updater.Current.ToString(), IsCurrent = true },
+            new InstalledCopy { Key = "flatpak:system", Label = "Flatpak, installed for all users", Version = "1.6" },
+            new InstalledCopy { Key = "deb", Label = ".deb package", Version = "1.7" },
+        };
 
         /// <summary>
         /// Renders each state to a PNG (used by --screenshot, so CI and the
@@ -936,6 +1057,8 @@ namespace DeadMansSwitch
             Shot("changelog", phaseSeconds * 0.62);
             ShowPanel(AskTrayPanel);
             Shot("tray-question", phaseSeconds * 0.62);
+            ShowCopiesFound(SampleCopies()[0], SampleCopies().Skip(1).ToList());
+            Shot("other-copies", phaseSeconds * 0.62);
             AskToConfirm(Confirm.Pause);
             Shot("confirm-pause", phaseSeconds * 0.62);
             AskToConfirm(Confirm.Quit);
@@ -1013,6 +1136,16 @@ namespace DeadMansSwitch
             FillSettingsForm(new Settings());
             ShowChangelog();
             if (ChangelogContent.Children.Count == 0) throw new Exception("The changelog rendered empty.");
+            ShowCopiesFound(SampleCopies()[0], SampleCopies().Skip(1).ToList());
+            if (currentPanel != CopiesPanel || !CopiesRemoveBtn.IsVisible || CopiesList.Children.Count != 3)
+                throw new Exception("Other copies weren't offered for removal.");
+            CopiesNotNow();
+            if (settings.DismissedCopies != "deb|flatpak:system" || currentPanel != MainPanel)
+                throw new Exception("\"Not now\" wasn't remembered.");
+            settings.DismissedCopies = null;
+            ShowCopiesFound(null, SampleCopies().ToList());
+            if (CopiesRemoveBtn.IsVisible) throw new Exception("Offered to remove copies without knowing which one runs.");
+            ShowPanel(MainPanel);
             ShowPanel(AskTrayPanel);
             StartWarning();
             ImHere();

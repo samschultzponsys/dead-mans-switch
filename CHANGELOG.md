@@ -6,6 +6,20 @@ Versions are `MAJOR.MINOR` with a single-digit minor that rolls over after 9
 
 ## [Unreleased]
 
+## [1.9] - 2026-12-16
+
+### Added
+- **The Flatpak updates itself.** Like the other downloads, it installs new
+  versions at launch (with "Install them automatically" on) or from the
+  Update button. The update goes into the same installation it runs from (for
+  you, or for all users), so it never adds a second copy. Flatpaks of 1.8 and
+  earlier need this one update by hand.
+- **Removing other copies.** If the app is installed more than once (Flatpak
+  for you and for all users, a .deb or .rpm next to the Flatpak, or Windows
+  for you and for all users), it offers to remove the others, keeping the one
+  that's running and all settings. It asks about 15 seconds after opening, and
+  can be run any time from Settings or the tray menu.
+
 ## [1.8] - 2026-12-15
 
 ### Added

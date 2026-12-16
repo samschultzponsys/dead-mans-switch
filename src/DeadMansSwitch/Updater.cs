@@ -23,7 +23,7 @@ namespace DeadMansSwitch
         WindowsPortable,    // a folder from the installer's portable mode: same, with /PORTABLE /DIR
         Deb,                // Debian/Ubuntu package: install the new .deb through pkexec
         Rpm,                // Fedora package: install the new .rpm through pkexec
-        Flatpak,            // sandboxed: can't update itself, so it opens the download page
+        Flatpak,            // installs the new bundle on the host into its own installation (user or system)
         Unmanaged,          // anything else (e.g. a build run from source): download page
     }
 
@@ -83,6 +83,7 @@ namespace DeadMansSwitch
             [InstallKind.WindowsPortable] = new Regex(@"^DeadMansSwitch-Setup-(\d+\.\d+)\.exe$", RegexOptions.IgnoreCase),
             [InstallKind.Deb] = new Regex(@"^dead-mans-switch_(\d+\.\d+)_amd64\.deb$"),
             [InstallKind.Rpm] = new Regex(@"^dead-mans-switch-(\d+\.\d+)-1\.x86_64\.rpm$"),
+            [InstallKind.Flatpak] = new Regex(@"^DeadMansSwitch-(\d+\.\d+)\.flatpak$"),
         };
 
         // Must match AppId in installer/DeadMansSwitch.iss; Inno Setup adds "_is1".
@@ -161,7 +162,12 @@ namespace DeadMansSwitch
             {
                 using var http = CreateClient(TimeSpan.FromSeconds(10), Token);
                 var json = await http.GetStringAsync($"https://api.github.com/repos/{Repo}/releases?per_page=30");
-                return FindUpdate(JsonSerializer.Deserialize(json, AppJson.Default.GitHubReleaseArray), Current, Kind);
+                var found = FindUpdate(JsonSerializer.Deserialize(json, AppJson.Default.GitHubReleaseArray), Current, Kind);
+                // A Flatpak whose permission to run host commands was removed (e.g. in Flatseal)
+                // can't install anything: offer the download page instead.
+                if (found != null && Kind == InstallKind.Flatpak && !await HostProcess.AvailableAsync())
+                    found.AssetUrl = found.AssetApiUrl = null;
+                return found;
             }
             catch (Exception)
             {
@@ -219,7 +225,9 @@ namespace DeadMansSwitch
         /// Installs the update. Windows: starts the new installer silently and
         /// returns; the caller exits and the installer reopens the app. Linux
         /// packages: installs through pkexec (the system asks for a password),
-        /// starts the new version and returns; the caller exits.
+        /// starts the new version and returns; the caller exits. Flatpak: installs
+        /// the new bundle on the host into the installation this copy runs from
+        /// (so it never adds a second copy), starts it and returns.
         /// </summary>
         public static async Task InstallAsync(UpdateInfo update)
         {
@@ -227,7 +235,12 @@ namespace DeadMansSwitch
             byte[] bytes = await Download(update);
             if (OperatingSystem.IsWindows() && (bytes[0] != 'M' || bytes[1] != 'Z'))
                 throw new InvalidDataException("The download is not a Windows program.");
-            string path = Path.Combine(Path.GetTempPath(), update.AssetName);
+            // A Flatpak's /tmp is its own; its cache folder has the same path on the host.
+            string folder = Kind == InstallKind.Flatpak
+                ? Environment.GetEnvironmentVariable("XDG_CACHE_HOME") ?? Path.GetTempPath()
+                : Path.GetTempPath();
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, update.AssetName);
             await File.WriteAllBytesAsync(path, bytes);
 
             switch (Kind)
@@ -245,6 +258,16 @@ namespace DeadMansSwitch
                     if (File.Exists("/usr/bin/dnf")) await RunPrivileged("/usr/bin/dnf", "install", "-y", path);
                     else await RunPrivileged("/usr/bin/rpm", "-U", path);
                     break;
+
+                case InstallKind.Flatpak:
+                    string installation = "--" + (Copies.RunningFlatpakInstallation() ?? "user");
+                    var result = await HostProcess.RunAsync(TimeSpan.FromMinutes(10), "flatpak", "install", installation,
+                        "-y", "--noninteractive", "--reinstall", "--bundle", path);
+                    try { File.Delete(path); } catch (Exception) { }
+                    if (result.Exit != 0)
+                        throw new InvalidOperationException($"Installing the update failed: {result.Error}");
+                    HostProcess.Start("flatpak", "run", installation, Program.AppId, "--updated");
+                    return;
             }
             Process.Start(new ProcessStartInfo("/usr/bin/" + LinuxPackage, "--updated") { UseShellExecute = false });
         }
@@ -370,9 +393,11 @@ namespace DeadMansSwitch
             if (FindUpdate(releases, new Version(1, 1), InstallKind.Deb)?.AssetUrl != "deb"
                 || FindUpdate(releases, new Version(1, 1), InstallKind.Rpm)?.AssetUrl != "rpm")
                 throw new Exception("Linux packages don't pick their own download.");
-            var flatpak = FindUpdate(releases, new Version(1, 1), InstallKind.Flatpak);
-            if (flatpak == null || flatpak.CanInstall || flatpak.PageUrl != "page")
-                throw new Exception("A Flatpak should be offered the download page, not an install.");
+            if (FindUpdate(releases, new Version(1, 1), InstallKind.Flatpak)?.AssetUrl != "flatpak")
+                throw new Exception("A Flatpak doesn't pick the Flatpak bundle.");
+            var loose = FindUpdate(releases, new Version(1, 1), InstallKind.Unmanaged);
+            if (loose == null || loose.CanInstall || loose.PageUrl != "page")
+                throw new Exception("A build run from a folder should be offered the download page, not an install.");
             if (FindUpdate(releases, new Version(1, 3), InstallKind.WindowsInstalled) != null)
                 throw new Exception("Update offered when already on the latest version.");
 

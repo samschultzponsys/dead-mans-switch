@@ -13,6 +13,7 @@ namespace DeadMansSwitch
         static int Main(string[] args)
         {
             if (args.Contains("--selftest")) return SelfTest(args);
+            if (args.Contains("--list-copies")) return ListCopies();
             int shot = Array.IndexOf(args, "--screenshot");
             if (shot >= 0 && shot + 1 < args.Length) return Screenshots(args[shot + 1]);
 
@@ -48,6 +49,15 @@ namespace DeadMansSwitch
             Dispatcher.UIThread.RunJobs();
             window.SaveScreenshots(dir);
             Console.WriteLine($"Screenshots saved to {dir}");
+            return 0;
+        }
+
+        /// <summary>Prints every install of the app it finds, marking the running one (used by CI on each package).</summary>
+        static int ListCopies()
+        {
+            var copies = Copies.ListAsync().GetAwaiter().GetResult();
+            if (copies == null) { Console.WriteLine("Other copies can't be listed from here."); return 1; }
+            foreach (var c in copies) Console.WriteLine(c + (c.IsCurrent ? " (this copy)" : ""));
             return 0;
         }
 
@@ -103,6 +113,7 @@ namespace DeadMansSwitch
                     throw new Exception("Settings defaults were not applied to a partial file.");
 
                 Updater.SelfTest();
+                Copies.SelfTest();
 
                 if (!Changelog.Installed().StartsWith($"## [{Updater.Current}]"))
                     throw new Exception($"CHANGELOG.md has no section for {Updater.Current} at the top. Date the Unreleased notes before releasing.");
