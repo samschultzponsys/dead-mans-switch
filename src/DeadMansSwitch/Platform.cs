@@ -21,12 +21,16 @@ namespace DeadMansSwitch
         public static Task<string> RunEndActionAsync(EndAction action)
         {
             if (!OperatingSystem.IsWindows()) return LinuxDesktop.RunEndActionAsync(action);
+            // The comment shows up in Windows' System log (event 1074), so a shutdown
+            // can be traced back to the app. Hibernating takes no comment.
+            string comment = $" /c \"Dead Man's Switch {Updater.Current}: nobody answered in time (process {Environment.ProcessId})\"";
             string args = action switch
             {
-                EndAction.Restart => "/r /f /t 0",
+                EndAction.Restart => "/r /f /t 0" + comment,
                 EndAction.Hibernate => "/h",
-                _ => "/s /f /t 0",
+                _ => "/s /f /t 0" + comment,
             };
+            AppLog.Write($"Running shutdown.exe {args}");
             return Task.Run(() =>
             {
                 try

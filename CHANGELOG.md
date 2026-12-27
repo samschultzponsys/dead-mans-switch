@@ -6,6 +6,33 @@ Versions are `MAJOR.MINOR` with a single-digit minor that rolls over after 9
 
 ## [Unreleased]
 
+## [2.1] - 2026-12-27
+
+### Added
+- **Activity log.** The app writes a short record of what it did: starts,
+  quits (and how), closing to the tray, pauses, warnings, answers and the
+  shutdown itself. It's `activity.log` next to the settings file, so after a
+  surprise shutdown you can see whether the app did it. See "Was it the app?"
+  in the README.
+- **Windows shutdowns are labelled.** The app's shutdown or restart now carries
+  the comment "Dead Man's Switch 2.1: nobody answered in time", which shows in
+  Windows' System log (event 1074).
+
+### Fixed
+- **An old copy could run next to a new one.** Versions 1.5 and earlier used a
+  different check for "already running", so an old exe left in Downloads could
+  run alongside 2.x with its own timer. Quitting one left the other counting
+  down. 2.1 holds both checks: starting an old copy now brings up the new one,
+  and if an old copy is already running, 2.1 brings it up and explains instead
+  of starting a second timer.
+- **Two Linux installs could both run.** A .deb or .rpm copy and a Flatpak copy
+  didn't see each other. Every install now claims the same name on the session
+  bus, so the second one says another copy is running instead of starting its
+  own timer.
+- **Clock changes no longer move the deadline.** The timer counted against
+  local time, so a daylight-saving change, a time sync or a manual clock change
+  could shorten the timer or cut the final warning short. It now counts in UTC.
+
 ## [2.0] - 2026-12-16
 
 ### Added

@@ -256,6 +256,41 @@ install into) and remove the one for all users:
 flatpak uninstall --system io.github.samschultzponsys.DeadMansSwitch
 ```
 
+## Was it the app?
+
+If the PC turned off and you're not sure why, check two places.
+
+**The app's activity log**, `activity.log` next to the settings file:
+
+| Install | Path |
+|---|---|
+| Windows | `%APPDATA%\DeadMansSwitch\activity.log` (portable: next to the exe) |
+| Linux (.deb, .rpm) | `~/.config/DeadMansSwitch/activity.log` |
+| Flatpak | `~/.var/app/io.github.samschultzponsys.DeadMansSwitch/config/DeadMansSwitch/activity.log` |
+
+It records starts, quits and how ("Stop and quit", the × button), closing to
+the tray, pauses, warnings and answers, and the shutdown, each with the time
+and process ID. A copy that's still running after you thought you quit shows
+up as a "Started" line with no "Quit" after it. The log keeps itself under
+about 512 KB.
+
+**The system's own record of the shutdown.** On Windows, in PowerShell:
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='System'; Id=1074,6006,6008,41,42,109; StartTime=(Get-Date).AddDays(-2)} | Sort-Object TimeCreated | Format-List TimeCreated, Id, ProviderName, Message
+```
+
+Event 1074 names the program that asked for the shutdown. From 2.1, the app's
+shutdowns and restarts carry the comment "Dead Man's Switch X.Y: nobody
+answered in time". Event 42 is sleep or hibernate, and 41 or 6008 with no 1074
+before them means a power cut or crash. On Linux, `journalctl -b -1 -e` shows
+the end of the previous boot.
+
+Only one copy of the app runs at a time. Starting another copy of the same
+install brings up the running one. A copy from a different install (an old
+1.x exe on Windows, a .deb next to a Flatpak on Linux) says another copy is
+running instead of starting a second timer.
+
 ## Versioning
 
 Versions are `MAJOR.MINOR`, where the minor is a single digit that rolls over
@@ -324,7 +359,9 @@ src/DeadMansSwitch/
   Settings.cs                 settings file
   Updater.cs                  release check and install, per kind of install
   Changelog.cs                built-in changelog and its renderer
-  SingleInstance.cs           one copy per user
+  SingleInstance.cs           one copy per user, across installs and old versions
+  AlreadyRunningWindow.cs     shown when a copy from another install is running
+  AppLog.cs                   activity log
   Program.cs                  entry point, --selftest, --screenshot
 assets/                       icon (tools/make_icon.py), Inter font, warning sound
 installer/DeadMansSwitch.iss  Windows installer (Inno Setup)

@@ -29,6 +29,7 @@ namespace DeadMansSwitch
                 EndAction.Hibernate => "Hibernate",
                 _ => "PowerOff",
             };
+            AppLog.Write($"Asking systemd-logind to {method}");
             try
             {
                 using var connection = new Connection(Address.System);
@@ -63,6 +64,55 @@ namespace DeadMansSwitch
             {
                 return false;
             }
+        }
+
+        static Connection nameConnection;   // owns the app's name on the session bus while the app runs
+
+        /// <summary>
+        /// Claims the app ID as a name on the session bus. Every install type (.deb,
+        /// .rpm, each Flatpak installation) asks for the same name, so this finds a
+        /// copy from another install that the per-install lock file can't see.
+        /// True when this copy got it, false when another copy has it, null when
+        /// there's no session bus to ask. After an update, waits for the old copy.
+        /// </summary>
+        public static bool? ClaimAppName(string name, TimeSpan wait)
+        {
+            try
+            {
+                var connect = Task.Run(async () =>
+                {
+                    var connection = new Connection(Address.Session);
+                    await connection.ConnectAsync();
+                    return connection;
+                });
+                if (!connect.Wait(TimeSpan.FromSeconds(3))) return null;
+                nameConnection = connect.Result;
+                var until = DateTime.UtcNow + wait;
+                while (true)
+                {
+                    var request = Task.Run(() => nameConnection.CallMethodAsync(RequestNameCall(nameConnection, name),
+                        (Message message, object state) => message.GetBodyReader().ReadUInt32()));
+                    if (!request.Wait(TimeSpan.FromSeconds(3))) return null;
+                    uint reply = request.Result;   // 1: now the owner, 4: already was, 3: someone else has it
+                    if (reply == 1 || reply == 4) return true;
+                    if (DateTime.UtcNow >= until) return false;
+                    Thread.Sleep(250);
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        static MessageBuffer RequestNameCall(Connection connection, string name)
+        {
+            using var writer = connection.GetMessageWriter();
+            writer.WriteMethodCallHeader(destination: "org.freedesktop.DBus", path: "/org/freedesktop/DBus",
+                @interface: "org.freedesktop.DBus", member: "RequestName", signature: "su");
+            writer.WriteString(name);
+            writer.WriteUInt32(4);   // DBUS_NAME_FLAG_DO_NOT_QUEUE
+            return writer.CreateMessage();
         }
 
         // MessageWriter can't live in an async method, so messages are built here.

@@ -25,8 +25,8 @@ namespace DeadMansSwitch
         /// <summary>Mouse and keyboard can be told apart here.</summary>
         public static bool PerDevice { get; private set; }
 
-        public static void NoteMouse() => Interlocked.Exchange(ref mouseTicks, DateTime.Now.Ticks);
-        public static void NoteKeyboard() => Interlocked.Exchange(ref keyboardTicks, DateTime.Now.Ticks);
+        public static void NoteMouse() => Interlocked.Exchange(ref mouseTicks, DateTime.UtcNow.Ticks);
+        public static void NoteKeyboard() => Interlocked.Exchange(ref keyboardTicks, DateTime.UtcNow.Ticks);
 
         /// <summary>Windows: called once the window is registered for Raw Input (or wasn't).</summary>
         public static void SetWindowsRawInput(bool registered) => PerDevice = registered;
@@ -51,7 +51,7 @@ namespace DeadMansSwitch
                 return new InputTimes(mouse, keyboard, Max(mouse, keyboard));
             }
             double? idle = await Platform.IdleMillisecondsAsync();
-            return new InputTimes(null, null, idle is double ms ? DateTime.Now.AddMilliseconds(-ms) : null);
+            return new InputTimes(null, null, idle is double ms ? DateTime.UtcNow.AddMilliseconds(-ms) : null);
         }
 
         static DateTime? Read(ref long ticks)

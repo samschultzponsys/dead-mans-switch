@@ -144,7 +144,8 @@ namespace DeadMansSwitch
 
             Closing += (s, e) =>
             {
-                if (quitting || e.CloseReason == WindowCloseReason.OSShutdown) return;
+                if (quitting) return;
+                if (e.CloseReason == WindowCloseReason.OSShutdown) { AppLog.Write("The system is shutting down or signing out"); return; }
                 e.Cancel = true;   // Alt+F4 and the taskbar's Close follow the same rules as the × button
                 RequestClose();
             };
@@ -257,6 +258,7 @@ namespace DeadMansSwitch
 
         void ImHere()
         {
+            if (phase == Phase.Warn && !failed) AppLog.Write("The warning was answered");
             StartCheck();
             timer.Start();
         }
@@ -268,7 +270,7 @@ namespace DeadMansSwitch
             failed = false;
             paused = false;
             phaseSeconds = settings.CheckMinutes.Value * 60;
-            deadline = DateTime.Now.AddSeconds(phaseSeconds);
+            deadline = DateTime.UtcNow.AddSeconds(phaseSeconds);
             Root.Background = new SolidColorBrush(NormalBg);
             ExtendBtn.Content = "I'm here";
             PauseBtn.IsVisible = true;
@@ -278,7 +280,7 @@ namespace DeadMansSwitch
             TimeSliderMax.Text = FormatClock((int)phaseSeconds);
             DrawTicks();
             headsUpDone = false;
-            activityBaseline = DateTime.Now;
+            activityBaseline = DateTime.UtcNow;
             FillRow(StopBtn, alone: false, column: 2);
             ShowPauseState();
             _ = UpdateKeepAwake();
@@ -291,8 +293,9 @@ namespace DeadMansSwitch
         {
             phase = Phase.Warn;
             paused = false;
+            AppLog.Write($"No answer: final {settings.WarnSeconds}-second warning before the {ActionNoun.ToLowerInvariant()}");
             phaseSeconds = settings.WarnSeconds.Value;
-            deadline = DateTime.Now.AddSeconds(phaseSeconds);
+            deadline = DateTime.UtcNow.AddSeconds(phaseSeconds);
             RingArc.Stroke = RedRing;
             Root.Background = new SolidColorBrush(WarnBg);
             ExtendBtn.Content = "I'm still here – keep it on";
@@ -317,8 +320,9 @@ namespace DeadMansSwitch
         {
             if (phase != Phase.Check || failed) return;
             paused = !paused;
-            if (paused) pausedRemaining = Math.Max(0, (deadline - DateTime.Now).TotalSeconds);
-            else { deadline = DateTime.Now.AddSeconds(pausedRemaining); activityBaseline = DateTime.Now; }
+            AppLog.Write(paused ? "Paused" : "Resumed");
+            if (paused) pausedRemaining = Math.Max(0, (deadline - DateTime.UtcNow).TotalSeconds);
+            else { deadline = DateTime.UtcNow.AddSeconds(pausedRemaining); activityBaseline = DateTime.UtcNow; }
             ShowPauseState();
             _ = UpdateKeepAwake();
             UpdateActivityTimer();
@@ -342,7 +346,7 @@ namespace DeadMansSwitch
         {
             if (!paused && !failed)
             {
-                double remaining = (deadline - DateTime.Now).TotalSeconds;
+                double remaining = (deadline - DateTime.UtcNow).TotalSeconds;
                 if (phase == Phase.Check)
                 {
                     if (remaining <= 0) StartWarning();
@@ -351,7 +355,7 @@ namespace DeadMansSwitch
                 else
                 {
                     if (remaining <= 0) { _ = RunEndAction(); return; }
-                    if ((DateTime.Now - lastFront).TotalMilliseconds >= RefrontEveryMs) BringToFront();
+                    if ((DateTime.UtcNow - lastFront).TotalMilliseconds >= RefrontEveryMs) BringToFront();
                 }
             }
             Refresh();
@@ -365,7 +369,8 @@ namespace DeadMansSwitch
             failed = true;            // until we know otherwise: no keeping awake, no activity resets
             await UpdateKeepAwake();  // let go first, so it can't stand in the way of hibernating
             string error = await Platform.RunEndActionAsync(settings.EndAction);
-            if (error == null) { Quit(); return; }
+            if (error == null) { Quit($"the {ActionNoun.ToLowerInvariant()} was started"); return; }
+            AppLog.Write($"{ActionNoun} failed: {error}");
 
             // Stay open so the failure is seen rather than silently doing nothing.
             TimeText.Text = "!";
@@ -381,7 +386,7 @@ namespace DeadMansSwitch
         void Refresh()
         {
             if (failed) return;
-            double remaining = paused ? pausedRemaining : Math.Max(0, (deadline - DateTime.Now).TotalSeconds);
+            double remaining = paused ? pausedRemaining : Math.Max(0, (deadline - DateTime.UtcNow).TotalSeconds);
             int whole = (int)Math.Ceiling(remaining);
             string text = phase == Phase.Check ? FormatClock(whole) : whole.ToString();
             if (TimeText.Text != text)
@@ -414,7 +419,7 @@ namespace DeadMansSwitch
             double seconds = Math.Max(SliderStepSeconds, Math.Round(value / SliderStepSeconds) * SliderStepSeconds);
             seconds = Math.Min(seconds, phaseSeconds);
             if (paused) pausedRemaining = seconds;
-            else deadline = DateTime.Now.AddSeconds(seconds);
+            else deadline = DateTime.UtcNow.AddSeconds(seconds);
             headsUpDone = seconds <= HeadsUpSeconds;   // set that short on purpose: no chime straight away
             Refresh();
         }
@@ -501,7 +506,7 @@ namespace DeadMansSwitch
         void EvaluateActivity(InputTimes times, bool perDevice)
         {
             if (!ActivityOn || paused || failed) return;
-            var now = DateTime.Now;
+            var now = DateTime.UtcNow;
             if (phase == Phase.Check && (draggingSlider || (IsActive && (IsPointerOver || TimeSlider.IsFocused))))
             {
                 activityBaseline = now;
@@ -617,7 +622,7 @@ namespace DeadMansSwitch
 
         void BringToFront()
         {
-            lastFront = DateTime.Now;
+            lastFront = DateTime.UtcNow;
             if (headless) return;
             Platform.BringToFront(this);
             ExtendBtn.Focus();
@@ -704,7 +709,7 @@ namespace DeadMansSwitch
             TrySave();
             ShowPanel(MainPanel);
             if (toTray) HideToTray();
-            else Quit();
+            else Quit("closed with the window's x button");
         }
 
         void HideToTray()
@@ -712,10 +717,12 @@ namespace DeadMansSwitch
             EnsureTray();
             ShowPanel(MainPanel);
             Hide();
+            AppLog.Write("Window closed to the tray: the timer keeps running");
         }
 
-        void Quit()
+        void Quit(string why)
         {
+            if (!quitting) AppLog.Write("Quit: " + why);
             ReleaseSpace();
             quitting = true;
             _ = UpdateKeepAwake();
@@ -767,7 +774,7 @@ namespace DeadMansSwitch
             pendingConfirm = Confirm.None;
             ShowPanel(MainPanel);
             if (what == Confirm.Pause && !paused) TogglePause();   // ignored if the warning started meanwhile
-            else if (what == Confirm.Quit) Quit();
+            else if (what == Confirm.Quit) Quit("Stop and quit");
         }
 
         // ----- settings -----
@@ -877,6 +884,7 @@ namespace DeadMansSwitch
                 SetSettingsMessage("Couldn't save settings: " + ex.Message, error: true);
                 return;
             }
+            AppLog.Write($"Settings saved: check every {settings.CheckMinutes} min, {settings.WarnSeconds}-second warning, then {ActionNoun.ToLowerInvariant()}");
 
             Updater.Token = settings.GitHubToken;
             if (settings.CloseToTray == true && Platform.TraySupported) EnsureTray();
@@ -955,8 +963,9 @@ namespace DeadMansSwitch
             UpdateBanner.IsVisible = true;
             try
             {
+                AppLog.Write($"Installing version {update.Version}");
                 await Updater.InstallAsync(update);
-                Quit();
+                Quit($"restarting as version {update.Version}");
             }
             catch (Exception ex)
             {
@@ -1101,7 +1110,7 @@ namespace DeadMansSwitch
             void Shot(string name, double secondsLeft)
             {
                 if (paused) pausedRemaining = secondsLeft;
-                else deadline = DateTime.Now.AddSeconds(secondsLeft);
+                else deadline = DateTime.UtcNow.AddSeconds(secondsLeft);
                 Refresh();
                 SaveWithTransparency(System.IO.Path.Combine(dir, name + ".png"));
             }
@@ -1189,10 +1198,10 @@ namespace DeadMansSwitch
             PauseOrResume();
             if (paused) throw new Exception("Resume did not resume.");
             TimeSlider.Value = 90;   // as if dragged
-            double left = (deadline - DateTime.Now).TotalSeconds;
+            double left = (deadline - DateTime.UtcNow).TotalSeconds;
             if (left < 89 || left > 90.5) throw new Exception($"The slider set {left:0.0} s instead of 90.");
             TimeSlider.Value = 5;
-            if ((deadline - DateTime.Now).TotalSeconds < 29) throw new Exception("The slider went below 30 seconds.");
+            if ((deadline - DateTime.UtcNow).TotalSeconds < 29) throw new Exception("The slider went below 30 seconds.");
             AskToConfirm(Confirm.Quit);
             ShowPanel(MainPanel);   // "Keep the timer running"
             if (quitting) throw new Exception("Backing out of quit still quit.");
@@ -1218,13 +1227,13 @@ namespace DeadMansSwitch
             // Keyboard and mouse activity, as the input sources would report it.
             bool? wasMouse = settings.ActivityMouse, wasKeyboard = settings.ActivityKeyboard,
                   wasNeedsAll = settings.ActivityNeedsAll, wasHeadsUp = settings.HeadsUp;
-            DateTime old = DateTime.Now.AddMinutes(-5);
-            DateTime Fresh() => DateTime.Now.AddMilliseconds(5);
-            bool WasReset() => (deadline - DateTime.Now).TotalSeconds > phaseSeconds - 1;
+            DateTime old = DateTime.UtcNow.AddMinutes(-5);
+            DateTime Fresh() => DateTime.UtcNow.AddMilliseconds(5);
+            bool WasReset() => (deadline - DateTime.UtcNow).TotalSeconds > phaseSeconds - 1;
             void Expect(bool reset, InputTimes times, bool perDevice, string what)
             {
                 StartCheck();
-                deadline = DateTime.Now.AddSeconds(40);
+                deadline = DateTime.UtcNow.AddSeconds(40);
                 EvaluateActivity(times, perDevice);
                 if (WasReset() != reset) throw new Exception(what);
             }
@@ -1251,10 +1260,10 @@ namespace DeadMansSwitch
             // The heads-up comes once, 30 seconds before the check runs out.
             settings.HeadsUp = true;
             StartCheck();
-            deadline = DateTime.Now.AddSeconds(HeadsUpSeconds + 5);
+            deadline = DateTime.UtcNow.AddSeconds(HeadsUpSeconds + 5);
             Tick();
             if (headsUpDone) throw new Exception("The heads-up came too early.");
-            deadline = DateTime.Now.AddSeconds(HeadsUpSeconds - 1);
+            deadline = DateTime.UtcNow.AddSeconds(HeadsUpSeconds - 1);
             Tick();
             if (!headsUpDone || phase != Phase.Check) throw new Exception("The heads-up didn't come.");
             settings.ActivityMouse = wasMouse;

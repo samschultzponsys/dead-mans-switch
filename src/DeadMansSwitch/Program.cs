@@ -24,9 +24,22 @@ namespace DeadMansSwitch
                 SingleInstance.SignalExisting();   // already running (maybe in the tray): bring that one up
                 return 0;
             }
+            AppLog.Enabled = true;
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => AppLog.Write($"Crashed: {e.ExceptionObject}");
+            OtherCopy = SingleInstance.FindOtherCopy(waitForPrevious: Updater.StartedByUpdate(args));
+            if (OtherCopy != null)
+            {
+                AppLog.Write($"Not started: another copy is running that this one can't bring up ({Environment.ProcessPath})");
+                return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);   // just to say so
+            }
+            AppLog.Write($"Started version {Updater.Current} ({Updater.Kind}) from {Environment.ProcessPath}");
+            AppDomain.CurrentDomain.ProcessExit += (s, e) => AppLog.Write("Exited");
             Updater.CleanUpAfterUpdate(args);
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
+
+        /// <summary>Set when another copy is running that this one can't bring up: why this copy won't start a timer.</summary>
+        public static string OtherCopy { get; private set; }
 
         /// <summary>The app ID: Linux desktop file, icons, Flatpak. Also the X11 window class, so docks match windows to it.</summary>
         public const string AppId = "io.github.samschultzponsys.DeadMansSwitch";
