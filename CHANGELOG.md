@@ -6,6 +6,15 @@ Versions are `MAJOR.MINOR` with a single-digit minor that rolls over after 9
 
 ## [Unreleased]
 
+## [2.2] - 2027-01-02
+
+### Fixed
+- **No crash entry when the PC shuts down.** After starting the shutdown the
+  app quit at the same moment Windows asked it to close, and Avalonia logged
+  "Application is already shutting down" as a crash. The app now lets the
+  system close it, and quits on its own only if it's still running a minute
+  later (a cancelled shutdown, or after hibernating).
+
 ## [2.1] - 2026-12-27
 
 ### Added

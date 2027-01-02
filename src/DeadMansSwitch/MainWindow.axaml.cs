@@ -369,7 +369,17 @@ namespace DeadMansSwitch
             failed = true;            // until we know otherwise: no keeping awake, no activity resets
             await UpdateKeepAwake();  // let go first, so it can't stand in the way of hibernating
             string error = await Platform.RunEndActionAsync(settings.EndAction);
-            if (error == null) { Quit($"the {ActionNoun.ToLowerInvariant()} was started"); return; }
+            if (error == null)
+            {
+                // Let the system close the app as part of shutting down. Quitting at the
+                // same moment races its close request, and Avalonia then throws "already
+                // shutting down". If the app is still here in a minute (the shutdown was
+                // cancelled, or it was a hibernate), quit then.
+                AppLog.Write($"The {ActionNoun.ToLowerInvariant()} was started");
+                RemoveTray();
+                DispatcherTimer.RunOnce(() => Quit($"the {ActionNoun.ToLowerInvariant()} was started a minute ago"), TimeSpan.FromMinutes(1));
+                return;
+            }
             AppLog.Write($"{ActionNoun} failed: {error}");
 
             // Stay open so the failure is seen rather than silently doing nothing.
@@ -727,7 +737,11 @@ namespace DeadMansSwitch
             quitting = true;
             _ = UpdateKeepAwake();
             RemoveTray();
-            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) desktop.Shutdown();
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                try { desktop.Shutdown(); }
+                catch (InvalidOperationException) { }   // the system is already closing the app
+            }
             else Close();
         }
 
